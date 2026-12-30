@@ -1,6 +1,6 @@
 # Muscle Battalion Coach
 
-A responsive gym coaching website with an interactive Three.js dumbbell, a chat assistant, workout templates, a browser-local training log, and gym visitor information.
+A responsive gym coaching website with an interactive Three.js dumbbell, a streaming chat assistant, formatted replies, workout templates, a browser-local training log, and gym visitor information. Responses can be stopped while generating.
 
 ## Run locally
 
@@ -51,4 +51,4 @@ pnpm test
 pnpm build
 ```
 
-Tests cover local responses, provider fallback, preference routing, and response parsing. Live provider calls require your own keys. The coaching content is educational and does not replace qualified medical advice.
+Tests cover local responses, provider fallback, preference routing, event streaming, and response parsing. Live provider calls require your own keys. The coaching content is educational and does not replace qualified medical advice.

@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configuredProviders, getCoachReply, gym } from './coach.mjs';
+import { configuredProviders, getCoachReply, streamCoachReply, gym } from './coach.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 if (existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
@@ -22,17 +22,34 @@ async function readBody(req) {
   }
   return JSON.parse(body);
 }
+function validChat(body) {
+  return body && Array.isArray(body.messages) && body.messages.length > 0 && body.messages.length <= 20 &&
+    !body.messages.some(m => !m || !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string' || !m.content.trim() || m.content.length > 3000) &&
+    body.messages.at(-1).role === 'user' && ['auto', 'groq', 'gemini', 'openrouter'].includes(body.preferred || 'auto');
+}
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/api/status' && req.method === 'GET') {
     return json(res, 200, { providers: configuredProviders().map(({ id, label, models }) => ({ id, label, models })), mode: configuredProviders().length ? 'live' : 'local', gym });
   }
+  if (url.pathname === '/api/chat/stream' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch { return json(res, 400, { error: 'Could not read the request.' }); }
+    if (!validChat(body)) return json(res, 400, { error: 'Please provide a valid message.' });
+    const controller = new AbortController();
+    res.on('close', () => controller.abort());
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+    const send = event => { if (!res.destroyed) res.write('data: ' + JSON.stringify(event) + '\n\n'); };
+    try {
+      for await (const event of streamCoachReply(body.messages, { preferred: body.preferred || 'auto', signal: controller.signal })) send(event);
+      send({ type: 'done' });
+    } catch { send({ type: 'error', message: 'The response could not be completed. Please try again.' }); }
+    return res.end();
+  }
   if (url.pathname === '/api/chat' && req.method === 'POST') {
     try {
       const body = await readBody(req);
-      if (!Array.isArray(body.messages) || !body.messages.length || body.messages.length > 20 ||
-        body.messages.some(m => !m || !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string' || !m.content.trim() || m.content.length > 3000) ||
-        body.messages.at(-1).role !== 'user' || !['auto', 'groq', 'gemini', 'openrouter'].includes(body.preferred || 'auto')) {
+      if (!validChat(body)) {
         return json(res, 400, { error: 'Please provide a valid message.' });
       }
       const reply = await getCoachReply(body.messages, { preferred: body.preferred || 'auto' });

@@ -37,7 +37,42 @@ let messages = Array.isArray(read('messages', [])) ? read('messages', []).filter
 let logs = Array.isArray(read('logs', [])) ? read('logs', []) : [];
 let settings = { name: 'Training workspace', preferred: 'auto', ...read('settings', {}) };
 let status = { mode: 'local', providers: [], gym: null };
-let busy = false, menuOpen = false, sceneCleanup = null, notice = '';
+let busy = false, menuOpen = false, sceneCleanup = null, notice = '', liveText = '', liveSource = '', activeRequest = null;
+
+function inlineFormat(text) {
+  return escape(text)
+    .replace(/\x60([^\x60\n]+)\x60/g, '<code>$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/https?:\/\/[^\s<]+/g, url => '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>');
+}
+function formatReply(text) {
+  const lines = String(text).split('\n');
+  let html = '', list = '', code = null;
+  const closeList = () => { if (list) { html += '</' + list + '>'; list = ''; } };
+  for (const line of lines) {
+    if (/^\s*\x60\x60\x60/.test(line)) {
+      closeList();
+      if (code !== null) { html += '<pre><code>' + escape(code.join('\n')) + '</code></pre>'; code = null; }
+      else code = [];
+      continue;
+    }
+    if (code !== null) { code.push(line); continue; }
+    const item = line.match(/^\s*(?:([-*•])\s+|(\d+)[.)]\s+)(.*)$/);
+    if (item) {
+      const kind = item[2] ? 'ol' : 'ul';
+      if (list !== kind) { closeList(); list = kind; html += '<' + kind + '>'; }
+      html += '<li>' + inlineFormat(item[3]) + '</li>';
+      continue;
+    }
+    closeList();
+    const heading = line.match(/^\s*#{1,6}\s+(.+)$/);
+    if (heading) html += '<strong class="reply-heading">' + inlineFormat(heading[1]) + '</strong>';
+    else if (line.trim()) html += '<p>' + inlineFormat(line) + '</p>';
+  }
+  closeList();
+  if (code !== null) html += '<pre><code>' + escape(code.join('\n')) + '</code></pre>';
+  return html;
+}
 
 function navButton(id, label, symbol) {
   return '<button class="nav-item ' + (page === id ? 'active' : '') + '" data-page="' + id + '" ' + (page === id ? 'aria-current="page"' : '') + '>' + icon(symbol) + '<span>' + label + '</span>' + (page === id ? '<i class="active-dot"></i>' : '') + '</button>';
@@ -67,16 +102,16 @@ function messageHTML(m) {
   const assistant = m.role === 'assistant';
   return '<div class="message ' + (assistant ? 'assistant' : 'user') + '"><div class="message-avatar">' + (assistant ? mark : icon('dumbbell', 17)) + '</div>' +
     '<div class="message-body"><div class="message-meta">' + (assistant ? 'Battalion Coach' : 'You') + (assistant && m.source ? '<span>· ' + escape(m.source) + '</span>' : '') + '</div>' +
-    '<div class="bubble">' + escape(m.content) + '</div></div></div>';
+    '<div class="bubble ' + (assistant ? 'rich-reply' : '') + '">' + (assistant ? formatReply(m.content) : escape(m.content)) + '</div></div></div>';
 }
 function conversation() {
   return '<section class="panel conversation"><div class="panel-head"><div class="panel-heading"><div class="heading-icon">' + icon('chat', 19) + '</div><div><h2>Coach conversation</h2><p>Your training questions, answered</p></div></div>' +
     '<button class="subtle" data-action="new" ' + (busy ? 'disabled' : '') + '>' + icon('plus', 16) + ' New chat</button></div>' +
     '<div class="messages" id="messages" aria-live="polite">' +
     messageHTML({ role: 'assistant', content: "Hi! I’m your Battalion Coach. Ask me about workouts, exercise technique, recovery, or the gym. What would you like to know?" }) +
-    messages.map(messageHTML).join('') + (busy ? '<div class="typing">Coach is preparing a response<span>…</span></div>' : '') + '</div>' +
+    messages.map(messageHTML).join('') + (busy && liveText ? '<div class="live-message">' + messageHTML({ role: 'assistant', content: liveText, source: liveSource }) + '</div>' : busy ? '<div class="typing">Coach is preparing a response<span>…</span></div>' : '') + '</div>' +
     '<form id="chat-form" class="composer"><label class="sr-only" for="chat-input">Message your coach</label><textarea id="chat-input" rows="1" maxlength="3000" placeholder="Ask your coach about training..."></textarea>' +
-    '<button class="send-button" type="submit" aria-label="Send message" ' + (busy ? 'disabled' : '') + '>' + icon('send', 19) + '</button></form>' +
+    (busy ? '<button class="send-button" type="button" data-action="stop" aria-label="Stop response">' + icon('stop', 19) + '</button>' : '<button class="send-button" type="submit" aria-label="Send message">' + icon('send', 19) + '</button>') + '</form>' +
     '<div class="composer-note">' + icon('spark', 13) + ' Coaching is educational. Seek qualified help for injuries or health concerns.</div></section>';
 }
 function quickPrompts() {
@@ -148,17 +183,50 @@ async function sendMessage(text) {
   if (!text || busy) return;
   if (page !== 'coach') { page = 'coach'; menuOpen = false; }
   messages.push({ role: 'user', content: text.slice(0, 3000) });
-  busy = true; save('messages', messages.slice(-40)); render();
+  busy = true; liveText = ''; liveSource = ''; save('messages', messages.slice(-40)); render();
+  activeRequest = new AbortController();
   try {
-    const response = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: messages.slice(-20).map(m => ({ role: m.role, content: m.content.slice(0, 3000) })), preferred: settings.preferred }) });
-    if (!response.ok) throw new Error('Request failed');
-    const data = await response.json();
-    messages.push({ role: 'assistant', content: data.text, source: data.source });
+    const response = await fetch('/api/chat/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: activeRequest.signal, body: JSON.stringify({ messages: messages.slice(-20).map(m => ({ role: m.role, content: m.content.slice(0, 3000) })), preferred: settings.preferred }) });
+    if (!response.ok || !response.body) throw new Error('Request failed');
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    let buffer = '', completed = false;
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      let boundary;
+      while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+        const raw = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        const line = raw.split(/\r?\n/).find(l => l.startsWith('data: '));
+        if (!line) continue;
+        const event = JSON.parse(line.slice(6));
+        if (event.type === 'meta') liveSource = event.source;
+        if (event.type === 'delta') { liveText += event.text; updateLiveReply(); }
+        if (event.type === 'error') throw new Error('Stream interrupted');
+        if (event.type === 'done') completed = true;
+      }
+      if (done) break;
+    }
+    if (!completed || !liveText.trim()) throw new Error('Incomplete response');
+    messages.push({ role: 'assistant', content: liveText, source: liveSource });
   } catch {
-    messages.push({ role: 'assistant', content: 'The coach could not connect. Please try again when the server is available.', source: 'Connection notice' });
+    if (activeRequest?.signal.aborted) {
+      if (liveText) messages.push({ role: 'assistant', content: liveText, source: liveSource });
+    } else if (liveText) messages.push({ role: 'assistant', content: liveText + '\n\nThe response was interrupted. Please try again.', source: liveSource });
+    else messages.push({ role: 'assistant', content: 'The coach could not connect. Please try again when the server is available.', source: 'Connection notice' });
   } finally {
-    busy = false; save('messages', messages.slice(-40)); if (page === 'coach') render();
+    busy = false; liveText = ''; liveSource = ''; activeRequest = null; save('messages', messages.slice(-40)); if (page === 'coach') render();
   }
+}
+function updateLiveReply() {
+  const list = document.querySelector('#messages');
+  if (!list) return;
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  list.querySelector('.typing')?.remove();
+  let live = list.querySelector('.live-message');
+  if (!live) { live = document.createElement('div'); live.className = 'live-message'; list.appendChild(live); }
+  live.innerHTML = messageHTML({ role: 'assistant', content: liveText, source: liveSource });
+  if (nearBottom) list.scrollTop = list.scrollHeight;
 }
 app.addEventListener('click', e => {
   const button = e.target.closest('button');
@@ -174,6 +242,7 @@ app.addEventListener('click', e => {
     return;
   }
   if (button.dataset.action === 'menu') { menuOpen = !menuOpen; render(); }
+  if (button.dataset.action === 'stop') activeRequest?.abort();
   if (button.dataset.action === 'new' && !busy) {
     if (!messages.length || window.confirm('Start a new chat? The current conversation will be cleared from this browser.')) { messages = []; save('messages', messages); render(); }
   }

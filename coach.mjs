@@ -56,3 +56,75 @@ export async function getCoachReply(messages, { env = process.env, fetcher = fet
   }
   return { text: localReply(messages.at(-1).content), source: 'Local guide', model: null };
 }
+
+// Read provider event streams across arbitrary network chunk boundaries.
+export async function* readEvents(body) {
+  if (!body) throw new Error('Missing response stream');
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      let boundary;
+      while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+        const event = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        const data = event.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+        if (data) yield data;
+      }
+      if (done) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export async function* streamCoachReply(messages, { env = process.env, fetcher = fetch, preferred = 'auto', signal } = {}) {
+  const providers = configuredProviders(env);
+  if (preferred !== 'auto') providers.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred));
+  for (const provider of providers) {
+    for (const model of provider.models) {
+      let started = false;
+      const attempt = new AbortController();
+      const firstTokenTimer = setTimeout(() => attempt.abort(), 18000);
+      try {
+        let url, headers, body;
+        if (provider.id === 'gemini') {
+          url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':streamGenerateContent?alt=sse';
+          headers = { 'Content-Type': 'application/json', 'x-goog-api-key': provider.key };
+          body = { systemInstruction: { parts: [{ text: COACH_INSTRUCTIONS }] }, contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })), generationConfig: { maxOutputTokens: 1000 } };
+        } else {
+          url = provider.id === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
+          headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + provider.key };
+          body = { model, stream: true, messages: [{ role: 'system', content: COACH_INSTRUCTIONS }, ...messages], max_tokens: 1000 };
+        }
+        const signals = [attempt.signal, AbortSignal.timeout(90000)];
+        if (signal) signals.push(signal);
+        const response = await fetcher(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.any(signals) });
+        if (!response.ok) throw new Error('Provider unavailable');
+        for await (const data of readEvents(response.body)) {
+          if (data === '[DONE]') break;
+          const event = JSON.parse(data);
+          if (event.error) throw new Error('Provider stream failed');
+          const chunk = provider.id === 'gemini'
+            ? event.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('')
+            : event.choices?.[0]?.delta?.content;
+          if (typeof chunk !== 'string' || !chunk) continue;
+          if (!started) { started = true; clearTimeout(firstTokenTimer); yield { type: 'meta', source: provider.label, model }; }
+          yield { type: 'delta', text: chunk };
+        }
+        if (started) return;
+      } catch {
+        if (signal?.aborted) return;
+        if (started) { yield { type: 'error', message: 'The response was interrupted. Please try again.' }; return; }
+      } finally { clearTimeout(firstTokenTimer); }
+    }
+  }
+  if (!signal?.aborted) {
+    yield { type: 'meta', source: 'Local guide', model: null };
+    yield { type: 'delta', text: localReply(messages.at(-1).content) };
+  }
+}

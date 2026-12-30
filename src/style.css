@@ -126,6 +126,14 @@ h2 { font-size: 21px; letter-spacing: -.8px; line-height: 1.2; }
 .message-meta { font-size: 11px; font-weight: 700; color: #55594e; margin: 1px 0 5px; }
 .message-meta span { color: #85887c; font-weight: 500; }
 .bubble { border: 1px solid #e6e5db; border-radius: 3px 12px 12px 12px; background: #f5f4ed; padding: 10px 12px; font-size: 13px; line-height: 1.55; color: #414438; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rich-reply { white-space: normal; }
+.rich-reply p + p, .rich-reply ul, .rich-reply ol, .rich-reply pre { margin-top: 8px; }
+.rich-reply ul, .rich-reply ol { padding-left: 21px; margin-bottom: 8px; }
+.rich-reply li + li { margin-top: 3px; }
+.rich-reply pre { white-space: pre-wrap; background: #292c25; color: #f4f2e7; border-radius: 8px; padding: 10px; }
+.rich-reply code { font-size: .92em; }
+.rich-reply a { color: #a74320; }
+.reply-heading { display: block; margin: 8px 0 3px; }
 .user .bubble { background: #fff1e6; border-color: #f0daca; }
 .typing { color: var(--muted); font-size: 12px; padding: 4px 0 8px 38px; }
 .composer { border: 1px solid #d8d9cc; border-radius: 11px; display: flex; align-items: flex-end; gap: 7px; padding: 6px 6px 6px 12px; background: #fffefa; }
