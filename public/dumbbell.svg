@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 340">
+  <defs>
+    <radialGradient id="glow"><stop stop-color="#ff7435" stop-opacity=".4"/><stop offset="1" stop-color="#ff7435" stop-opacity="0"/></radialGradient>
+    <linearGradient id="steel" x2="0" y2="1"><stop stop-color="#313b40"/><stop offset=".17" stop-color="#c6d1d5"/><stop offset=".31" stop-color="#79878b"/><stop offset=".53" stop-color="#30393b"/><stop offset=".76" stop-color="#879498"/><stop offset="1" stop-color="#22292c"/></linearGradient>
+    <linearGradient id="face" x2="1" y2="1"><stop stop-color="#60635c"/><stop offset=".38" stop-color="#30342e"/><stop offset="1" stop-color="#171b18"/></linearGradient>
+    <linearGradient id="side" x2="0" y2="1"><stop stop-color="#818077"/><stop offset=".22" stop-color="#454840"/><stop offset=".6" stop-color="#252923"/><stop offset="1" stop-color="#161a17"/></linearGradient>
+    <linearGradient id="heat" x2="1" y2="1"><stop stop-color="#ffb179"/><stop offset=".45" stop-color="#f56832"/><stop offset="1" stop-color="#8d3118"/></linearGradient>
+    <pattern id="knurl" width="7" height="7" patternUnits="userSpaceOnUse"><path d="m0 0 7 7m0-7L0 7" stroke="#aeb5ae" stroke-width=".8" opacity=".55"/></pattern>
+  </defs>
+  <ellipse cx="340" cy="175" rx="255" ry="155" fill="url(#glow)"/>
+  <g fill="none" stroke="#f47742" opacity=".38">
+    <ellipse cx="330" cy="283" rx="190" ry="32"/><ellipse cx="330" cy="283" rx="158" ry="25"/>
+    <ellipse cx="330" cy="283" rx="126" ry="19"/><ellipse cx="330" cy="283" rx="97" ry="13"/>
+  </g>
+  <g transform="rotate(-15 310 165)" stroke-linejoin="round">
+    <path d="M130 106 167 86 208 110 208 204 167 228 130 205Z" fill="url(#side)" stroke="#929187" stroke-width="2"/>
+    <path d="m130 106 37-20 41 24-39 21Z" fill="#686a60"/>
+    <path d="m130 106 39 24v74l-39 22-40-23v-74Z" fill="url(#face)" stroke="#74776c" stroke-width="2"/>
+    <path d="m130 120 30 17v59l-30 17-30-17v-59Z" fill="#232720" stroke="#ad623b" stroke-width="2"/>
+    <path d="M183 142h253v36H183Z" fill="url(#steel)" stroke="#242b29" stroke-width="2"/>
+    <rect x="225" y="140" width="155" height="40" rx="9" fill="url(#steel)" stroke="#333b37"/>
+    <rect x="230" y="142" width="145" height="36" rx="7" fill="url(#knurl)"/>
+    <path d="M207 137h11v46h-11Z M386 137h11v46h-11Z" fill="url(#heat)" stroke="#a13e20"/>
+    <path d="m406 97 42-23 47 27v115l-47 28-42-25Z" fill="url(#side)" stroke="#85867a" stroke-width="2"/>
+    <path d="m406 97 42-23 47 27-44 25Z" fill="#77796c"/>
+    <path d="m416 93 8-4 47 27-8 5Z" fill="url(#heat)"/>
+    <path d="m451 101 45 26v74l-45 26-45-26v-74Z" fill="url(#face)" stroke="#85877b" stroke-width="2"/>
+    <path d="m451 112 36 21v62l-36 21-36-21v-62Z" fill="url(#heat)" stroke="#ab542d"/>
+    <path d="m451 119 30 18v54l-30 18-30-18v-54Z" fill="url(#face)" stroke="#696d60" stroke-width="2"/>
+    <text x="451" y="169" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="23" fill="#ff8550">MB</text>
+    <path d="m408 202 42 24 44-25" stroke="#aa7753" fill="none" opacity=".6"/>
+  </g>
+</svg>
